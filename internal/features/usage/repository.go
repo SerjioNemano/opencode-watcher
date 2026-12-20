@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-type Storage struct {
+type Repository struct {
 	db *sql.DB
 }
 
-func NewStorage(db *sql.DB) *Storage {
-	return &Storage{db: db}
+func NewRepository(db *sql.DB) *Repository {
+	return &Repository{db: db}
 }
 
-func (s *Storage) GetUsageReport() (*UsageReport, error) {
+func (s *Repository) GetUsageReport() (*UsageReport, error) {
 	periods, err := s.getPeriodStats()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get period stats: %w", err)
@@ -31,7 +31,7 @@ func (s *Storage) GetUsageReport() (*UsageReport, error) {
 	}, nil
 }
 
-func (s *Storage) getPeriodStats() ([]PeriodStats, error) {
+func (s *Repository) getPeriodStats() ([]PeriodStats, error) {
 	now := time.Now()
 
 	today, err := s.getStatsForPeriod("today", s.getStartOfDay(now), now)
@@ -61,14 +61,22 @@ func (s *Storage) getPeriodStats() ([]PeriodStats, error) {
 	return []PeriodStats{today, yesterday, week, month}, nil
 }
 
-func (s *Storage) getStatsForPeriod(period string, start, end time.Time) (PeriodStats, error) {
+func (s *Repository) getStatsForPeriod(period string, start, end time.Time) (PeriodStats, error) {
 	startMs := start.UnixMilli()
 	endMs := end.UnixMilli()
 
 	query := `
 		select 
-			count(id) as sessions,
-			count(distinct model) as models,
+			count(case when parent_id is null then id end) as sessions,
+			count(distinct case
+				when json_valid(model)
+					then coalesce(
+						json_extract(
+							model,
+							'$.providerID'), ''
+						) || '/' || json_extract(model, '$.id')
+				else model
+			end) as models,
 			count(distinct project_id) as projects,
 			coalesce(sum(tokens_input + tokens_output + tokens_reasoning), 0) as burned,
 			coalesce(sum(tokens_cache_read + tokens_cache_write), 0) as cache,
@@ -86,8 +94,6 @@ func (s *Storage) getStatsForPeriod(period string, start, end time.Time) (Period
 			time_created >= ?
 		and
 			time_created < ?
-		and
-			parent_id is null
 	`
 
 	var p PeriodStats
@@ -108,11 +114,11 @@ func (s *Storage) getStatsForPeriod(period string, start, end time.Time) (Period
 	return p, nil
 }
 
-func (s *Storage) getStartOfDay(t time.Time) time.Time {
+func (s *Repository) getStartOfDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 
-func (s *Storage) getStartOfWeek(t time.Time) time.Time {
+func (s *Repository) getStartOfWeek(t time.Time) time.Time {
 	weekday := int(t.Weekday())
 	if weekday == 0 {
 		weekday = 7
@@ -121,11 +127,11 @@ func (s *Storage) getStartOfWeek(t time.Time) time.Time {
 	return s.getStartOfDay(start)
 }
 
-func (s *Storage) getStartOfMonth(t time.Time) time.Time {
+func (s *Repository) getStartOfMonth(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
 }
 
-func (s *Storage) getDailyStats() ([]DailyStats, error) {
+func (s *Repository) getDailyStats() ([]DailyStats, error) {
 	now := time.Now()
 	startOfMonth := s.getStartOfMonth(now)
 	startMs := startOfMonth.UnixMilli()
@@ -133,15 +139,13 @@ func (s *Storage) getDailyStats() ([]DailyStats, error) {
 	query := `
 		select 
 			date(time_created / 1000, 'unixepoch', 'localtime') as date,
-			count(id) as sessions,
+			count(case when parent_id is null then id end) as sessions,
 			coalesce(sum(tokens_input + tokens_output + tokens_reasoning), 0) as burned,
 			coalesce(sum(tokens_cache_read + tokens_cache_write), 0) as cache
 		from
 			session_v2
 		where
 			time_created >= ?
-		and
-			parent_id  is null
 		group by
 			date
 		order by

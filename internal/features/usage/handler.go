@@ -1,19 +1,19 @@
 package usage
 
 type Handler struct {
-	storage  *Storage
+	repo     *Repository
 	renderer *Renderer
 }
 
-func NewHandler(storage *Storage, renderer *Renderer) *Handler {
+func NewHandler(repo *Repository, renderer *Renderer) *Handler {
 	return &Handler{
-		storage:  storage,
+		repo:     repo,
 		renderer: renderer,
 	}
 }
 
 func (h *Handler) Execute() error {
-	report, err := h.storage.GetUsageReport()
+	report, err := h.repo.GetUsageReport()
 	if err != nil {
 		return err
 	}

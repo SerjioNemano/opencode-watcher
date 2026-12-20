@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,26 +15,35 @@ type Config struct {
 	} `yaml:"database"`
 	UI struct {
 		MaxProjects int `yaml:"max_projects"`
-		MaxSessions int `yaml:"max_sessions"`
 	} `yaml:"ui"`
 }
 
 func Load() (*Config, error) {
+	cfg, err := defaultConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	configPath := "config.yaml"
 
 	data, err := os.ReadFile(configPath)
 	if err != nil {
-		return defaultConfig()
+		if os.IsNotExist(err) {
+			return cfg, nil
+		}
+		return nil, fmt.Errorf("read config %q: %w", configPath, err)
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, err
+	if err := yaml.Unmarshal(data, cfg); err != nil {
+		return nil, fmt.Errorf("parse config %q: %w", configPath, err)
 	}
 
 	cfg.Database.Path = expandHome(cfg.Database.Path)
+	if cfg.UI.MaxProjects <= 0 {
+		cfg.UI.MaxProjects = 20
+	}
 
-	return &cfg, nil
+	return cfg, nil
 }
 
 func defaultConfig() (*Config, error) {
@@ -45,7 +55,6 @@ func defaultConfig() (*Config, error) {
 	cfg := &Config{}
 	cfg.Database.Path = filepath.Join(homeDir, ".local", "share", "opencode", "opencode.db")
 	cfg.UI.MaxProjects = 20
-	cfg.UI.MaxSessions = 50
 
 	return cfg, nil
 }

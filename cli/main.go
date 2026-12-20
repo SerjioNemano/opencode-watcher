@@ -5,7 +5,9 @@ import (
 	"log"
 	"opencode-watcher/internal/config"
 	"opencode-watcher/internal/database"
+	"opencode-watcher/internal/features/projects"
 	"opencode-watcher/internal/features/usage"
+	"opencode-watcher/internal/navigation"
 	"os"
 )
 
@@ -25,11 +27,24 @@ func main() {
 	}
 	defer db.Close()
 
-	storage := usage.NewStorage(db.GetDB())
-	renderer := usage.NewRenderer()
-	handler := usage.NewHandler(storage, renderer)
+	nav := navigation.NewNavigator()
 
-	if err := handler.Execute(); err != nil {
+	usageRepo := usage.NewRepository(db.GetDB())
+	usageRenderer := usage.NewRenderer()
+	usageHandler := usage.NewHandler(usageRepo, usageRenderer)
+
+	projectsRepo := projects.NewRepository(db.GetDB())
+	projectsRenderer := projects.NewRenderer()
+	projectsHandler := projects.NewHandler(projectsRepo, projectsRenderer, cfg.UI.MaxProjects)
+
+	nav.Register(navigation.ScreenProjects, projectsHandler.Execute)
+
+	if err := usageHandler.Execute(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error showing usage report: %v\n", err)
+	}
+	fmt.Println()
+
+	if err := nav.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}

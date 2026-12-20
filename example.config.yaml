@@ -3,4 +3,3 @@ database:
   
 ui:
   max_projects: 20
-  max_sessions: 50
